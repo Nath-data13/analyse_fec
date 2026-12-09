@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+.DS_Store
+.ipynb_checkpoints/
+
+# On ne versionne QUE les données fictives, jamais un vrai FEC
+data/*
+!data/999999999FEC20261231.txt
+!data/ANALYTIQUE_P26-A_2026.txt
+!data/BUDGET_P26-A.xlsx
+!data/generer_fec_fictif.py
