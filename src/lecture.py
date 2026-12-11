@@ -1,4 +1,5 @@
 import csv
+import io
 from pathlib import Path
 import pandas as pd
 
@@ -24,21 +25,21 @@ COLONNES_FEC = [
 ]
 
 # ouvrir le fichier qq soit le format 
-def detecter_encodage(chemin):
-    octets = Path(chemin).read_bytes()
+def lire_octets(source):
+    # un fichier déposé dans Streamlit a getvalue(), un chemin se lit avec Path
+    if hasattr(source, "getvalue"):
+        return source.getvalue()
+    return Path(source).read_bytes()
+
+def lire_texte(source):
+    octets = lire_octets(source)
     try:
-        octets.decode("utf-8-sig")
-        return "utf-8-sig"
+        texte = octets.decode("utf-8-sig")
     except UnicodeDecodeError:
-        return "cp1252"
-
-def lire_texte(chemin):
-    encodage = detecter_encodage(chemin)
-    with open(chemin, encoding=encodage) as fichier:
-        entete = fichier.readline()
-    separateur = "\t" if "\t" in entete else "|"
-    return pd.read_csv(chemin, sep=separateur, encoding=encodage, dtype=str, keep_default_na=False, quoting=csv.QUOTE_NONE)
-
+        texte = octets.decode("cp1252")
+    separateur = "\t" if "\t" in texte.splitlines()[0] else "|"
+    return pd.read_csv(io.StringIO(texte), sep=separateur, dtype=str,
+                       keep_default_na=False, quoting=csv.QUOTE_NONE)
 
 # convertir les montants et les dates
 def convertir_montant(colonne):

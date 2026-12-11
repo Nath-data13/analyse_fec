@@ -32,7 +32,7 @@ COMPTES = {
     "445200": "TVA due intracom. et import services", "445510": "TVA à décaisser",
     "445660": "TVA déductible sur ABS", "445662": "TVA déductible autoliquidée",
     "445670": "Crédit de TVA à reporter", "445710": "TVA collectée 20%",
-    "471000": "Compte d'attente", "512000": "Banque",
+    "471000": "Compte d'attente", "486000": "Charges constatées d'avance", "512000": "Banque",
     "604100": "Achats décors et fabrication", "611000": "Sous-traitance technique",
     "613200": "Locations immobilières", "613500": "Locations lieux et matériel",
     "616000": "Primes d'assurance", "622600": "Honoraires freelances",
@@ -246,6 +246,7 @@ PARTS = {"604100": .33, "622600": .23, "613500": .16, "611000": .13,
          "624100": .08, "625700": .04, "625100": .03}
 
 acomptes_an = []
+reports = []   # coûts engagés avant le 01/01/2026 pour des événements de 2026
 for code, client, nom, evenement, ca, marge, compte_ca in AUTRES:
     acompte_ht = round(ca * 0.4) * 100
     date_acompte = evenement - timedelta(days=75)
@@ -261,9 +262,10 @@ for code, client, nom, evenement, ca, marge, compte_ca in AUTRES:
         fournisseurs, texte = POSTES[compte]
         n = {"622600": 8, "604100": 4, "625100": 3}.get(compte, 2)
         for montant in repartir(round(cout * part) * 100, n):
-            jour = evenement - timedelta(days=rng.randint(-10, 60))
-            if jour.year < 2026:
-                jour = date(2026, 1, rng.randint(5, 20))
+            jour = evenement - timedelta(days=rng.randint(-10, 120))
+            avant_2026 = jour.year < 2026
+            if avant_2026:
+                rng.randint(5, 20)   # garde la même suite de tirages aléatoires
             lib, aux = f"{texte} {nom}", rng.choice(fournisseurs)
             if code == "P26-06" and compte in ("604100", "613500"):
                 achat(jour, "FUAE01", compte, montant, lib, code, devise="AED", taux=0.25)
@@ -272,7 +274,10 @@ for code, client, nom, evenement, ca, marge, compte_ca in AUTRES:
                     tarif = rng.choice([420, 460, 480, 500, 520, 550])
                     jours = max(1, round(montant / 100 / tarif))
                     montant, lib = jours * tarif * 100, f"Freelance {jours}j x {tarif} {nom}"
-                achat(jour, aux, compte, montant, lib, code)
+                if avant_2026:
+                    reports.append((evenement, code, compte, montant, nom))
+                else:
+                    achat(jour, aux, compte, montant, lib, code)
 
 # ---------------------------------------------------------------------------
 # 3. FRAIS DE STRUCTURE, PAIE, AMORTISSEMENTS
@@ -349,11 +354,24 @@ for mois in range(1, 11):
 # ---------------------------------------------------------------------------
 banque, immo, amort, capital = 2_400_000_00, 390_000_00, 156_000_00, 500_000_00
 total_acomptes = sum(l["credit"] for l in acomptes_an)
-report = banque + immo - amort - capital - total_acomptes
+total_reports = sum(r[3] for r in reports)
+report = banque + immo + total_reports - amort - capital - total_acomptes
 an = [ligne("512000", debit=banque, lib="AN banque"), ligne("218300", debit=immo, lib="AN matériel"),
       ligne("281830", credit=amort, lib="AN amortissements"), ligne("101300", credit=capital, lib="AN capital"),
+      ligne("486000", debit=total_reports, lib="AN charges constatées d'avance"),
       ligne("110000", credit=report, lib="AN report à nouveau")] + acomptes_an
 ecrire("AN", date(2026, 1, 1), "AN2026", an)
+
+# Les coûts engagés en 2025 sont repris en charges à la date de l'événement
+liberations = {}
+for evenement, code, compte, montant, nom in reports:
+    cle = (evenement, code, nom)
+    liberations.setdefault(cle, {})
+    liberations[cle][compte] = liberations[cle].get(compte, 0) + montant
+for (evenement, code, nom), par_compte in liberations.items():
+    lignes = [ligne(c, debit=v, lib=f"Reprise CCA {nom}") for c, v in sorted(par_compte.items())]
+    lignes.append(ligne("486000", credit=sum(par_compte.values()), lib=f"Reprise CCA {nom}"))
+    ecrire("OD", ouvre(evenement), piece("CCA"), lignes, code)
 
 # ---------------------------------------------------------------------------
 # 6. LETTRAGE, NUMÉROTATION ET ÉCRITURE DU FICHIER
