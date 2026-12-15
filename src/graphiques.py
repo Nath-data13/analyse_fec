@@ -32,9 +32,9 @@ def repartition_charges(charges):
     parts = charges / charges.sum() * 100
     etiquettes = [f"{v:,.0f} € ({p:.0f} %)".replace(",", " ") for v, p in zip(charges, parts)]
     fig = px.bar(x=charges.values, y=charges.index, orientation="h", text=etiquettes, color_discrete_sequence=[BLEU])
-    fig.update_traces(textposition="outside", cliponaxis=False)
+    fig.update_traces(textposition="outside", cliponaxis=False, width=0.35)
     fig.update_xaxes(visible=False, range=[0, charges.max() * 1.5])
-    return _style(fig, yaxis_title="")
+    return _style(fig, yaxis_title="", height=max(260, 55 * len(charges)))
 
 
 def jauge_postes(t):
