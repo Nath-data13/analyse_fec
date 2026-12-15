@@ -49,7 +49,7 @@ def _largeurs(ws, minimum=11, maximum=48):
         ws.column_dimensions[get_column_letter(colonne[0].column)].width = min(max(longueur + 2, minimum), maximum)
 
 
-def construire_rapport(arrete_libelle, tot, synthese, tp, resultats_controles, commentaire="", source_commentaire=""):
+def construire_rapport(arrete_libelle, tot, synthese, tp, resultats_controles, commentaire=""):
     """Classeur Excel : synthèse, projets, marge mensuelle de l'agence, contrôles qualité."""
     wb = Workbook()
 
@@ -80,12 +80,11 @@ def construire_rapport(arrete_libelle, tot, synthese, tp, resultats_controles, c
             c.number_format = fmt
     ligne = len(indicateurs) + 6
     if commentaire:
-        ws.cell(row=ligne, column=1, value="Commentaire").font = Font(bold=True, size=12, color=BLEU)
+        ws.cell(row=ligne, column=1, value="Synthèse automatique").font = Font(bold=True, size=12, color=BLEU)
         ws.merge_cells(start_row=ligne + 1, start_column=1, end_row=ligne + 1, end_column=4)
         cellule = ws.cell(row=ligne + 1, column=1, value=commentaire)
         cellule.alignment = Alignment(wrap_text=True, vertical="top")
         ws.row_dimensions[ligne + 1].height = max(60, 16 * (commentaire.count("\n") + 1 + len(commentaire) // 110))
-        ws.cell(row=ligne + 2, column=1, value=source_commentaire).font = Font(italic=True, color="666666")
     ws.column_dimensions["A"].width, ws.column_dimensions["B"].width = 46, 20
     ws.column_dimensions["C"].width = ws.column_dimensions["D"].width = 30
 

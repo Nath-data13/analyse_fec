@@ -34,10 +34,11 @@ Le format de l'export analytique est un modèle supposé : **à valider sur le S
 - Le suivi budget / réel d'un projet se fait sur les coûts engagés, **avant cut-off** : les écritures de cut-off
   (CCA, FNP, PCA, FAE) ne sont pas dans l'export analytique.
 
-## Commentaire de gestion
+## Synthèse automatique
 
-Python calcule tous les chiffres ; un modèle local (Ollama, `ollama pull mistral`) ne fait que reformuler une liste de
-faits. Sans Ollama, un commentaire à base de règles est généré. À relire avant diffusion.
+Chaque fiche projet et le reporting mensuel affichent une synthèse en puces, produite par des règles Python à partir des chiffres
+calculés (écart de marge, projets dégradés, postes en dépassement, contrôles à traiter). Aucun modèle de langage n'est utilisé :
+le texte est reproductible et chaque chiffre est traçable.
 
 ## Tests
 

@@ -1,18 +1,8 @@
-"""Commentaire de gestion : Python calcule les faits, un modèle local (Ollama) ne fait que les reformuler.
+"""Synthèse automatique : Python calcule les faits, puis les met en phrases. Aucun modèle de langage."""
 
-Rien ne quitte l'ordinateur : Ollama tourne sur localhost. Sans Ollama, un commentaire à base de règles prend le relais.
-"""
-import requests
 
-URL_OLLAMA = "http://localhost:11434"
-MODELES_PREFERES = ["mistral", "llama3.2", "llama3.1", "qwen2.5", "gemma2"]
-
-CONSIGNE = (
-    "Tu es contrôleur de gestion dans une agence événementielle. Rédige en français, en 5 phrases maximum, "
-    "un commentaire clair pour une direction à partir des faits ci-dessous. "
-    "Utilise UNIQUEMENT les chiffres fournis, ne calcule rien, n'invente aucune cause. "
-    "Ton factuel, sans emphase.\n\nFAITS :\n"
-)
+def pluriel(n, mot):
+    return f"{n} {mot}{'s' if n > 1 else ''}"
 
 
 def montant(valeur):
@@ -29,20 +19,24 @@ def faits_portefeuille(tot, tp, resultats_controles=None, arrete_libelle=""):
     rouges = tp[tp["StatutTexte"] == "Marge dégradée"].sort_values("Ecart_marge_pt")
     if len(rouges):
         liste = ", ".join(f"{r.CodeProjet} ({r.Projet}, {r.Ecart_marge_pt:+.1f} pt)" for r in rouges.head(3).itertuples())
-        faits.append(f"{len(rouges)} projet(s) ont une marge projetée dégradée d'au moins 3 points ; les plus touchés : {liste}.")
+        n = len(rouges)
+        faits.append(f"{pluriel(n, 'projet')} {'ont' if n > 1 else 'a'} une marge projetée dégradée d'au moins 3 points ; "
+                     f"les plus touchés : {liste}.")
     else:
         faits.append("Aucun projet n'a de marge projetée dégradée de plus de 3 points.")
     if tot["nb_sans_budget"]:
         sans = tp[tp["StatutTexte"] == "Sans budget"]
-        faits.append(f"{tot['nb_sans_budget']} projet(s) engagent des coûts sans budget ({montant(sans['Cout_reel'].sum())}) : "
-                     + ", ".join(sans["CodeProjet"]) + ".")
+        n = tot["nb_sans_budget"]
+        faits.append(f"{pluriel(n, 'projet')} {'engagent' if n > 1 else 'engage'} des coûts sans budget "
+                     f"({montant(sans['Cout_reel'].sum())}) : " + ", ".join(sans["CodeProjet"]) + ".")
     meilleurs = tp[tp["Taux_marge_projetee"].notna()].sort_values("Taux_marge_projetee", ascending=False).head(1)
     for r in meilleurs.itertuples():
         faits.append(f"Meilleure marge projetée : {r.CodeProjet} ({r.Projet}) à {r.Taux_marge_projetee:.1f} %.")
     if resultats_controles:
         alertes = [r for r in resultats_controles if r["Statut"] in ("⚠️ À vérifier", "❌ Erreur")]
         if alertes:
-            faits.append(f"{len(alertes)} contrôle(s) qualité à traiter : " + " ; ".join(r["Controle"] for r in alertes[:4]) + ".")
+            faits.append(f"{pluriel(len(alertes), 'contrôle')} qualité à traiter : "
+                         + " ; ".join(r["Controle"] for r in alertes[:4]) + ".")
     return faits
 
 
@@ -68,43 +62,6 @@ def faits_projet(ligne, t, fournisseurs=None):
     return faits
 
 
-def commentaire_simple(faits):
-    """Commentaire sans modèle : les faits, mis en forme."""
+def synthese_texte(faits):
+    """Les faits, mis en forme en puces."""
     return "\n".join(f"• {f}" for f in faits)
-
-
-def modele_disponible():
-    """Nom du modèle Ollama à utiliser, ou None si Ollama n'est pas lancé / sans modèle."""
-    try:
-        reponse = requests.get(f"{URL_OLLAMA}/api/tags", timeout=1.5)
-        installes = [m["name"] for m in reponse.json().get("models", [])]
-    except (requests.RequestException, ValueError):
-        return None
-    for prefere in MODELES_PREFERES:
-        for nom in installes:
-            if nom.startswith(prefere):
-                return nom
-    return installes[0] if installes else None
-
-
-def commentaire_llm(faits, modele):
-    """Demande au modèle local de reformuler les faits. Retourne None en cas d'échec."""
-    try:
-        reponse = requests.post(f"{URL_OLLAMA}/api/chat", timeout=120, json={
-            "model": modele, "stream": False, "options": {"temperature": 0.2},
-            "messages": [{"role": "user", "content": CONSIGNE + "\n".join(f"- {f}" for f in faits)}]})
-        reponse.raise_for_status()
-        texte = reponse.json()["message"]["content"].strip()
-        return texte or None
-    except (requests.RequestException, KeyError, ValueError):
-        return None
-
-
-def generer_commentaire(faits):
-    """(texte, source). Essaie le modèle local, sinon retombe sur le commentaire à base de règles."""
-    modele = modele_disponible()
-    if modele:
-        texte = commentaire_llm(faits, modele)
-        if texte:
-            return texte, f"Reformulé par le modèle local « {modele} » : à relire avant diffusion."
-    return commentaire_simple(faits), "Commentaire automatique à base de règles (Ollama non disponible)."

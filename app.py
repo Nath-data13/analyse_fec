@@ -5,7 +5,7 @@ import streamlit as st
 
 from src import graphiques as g
 from src.calculs import POSTES_DIRECTS, synthese_mensuelle, tableau_projet
-from src.commentaire import faits_portefeuille, faits_projet, generer_commentaire
+from src.commentaire import faits_portefeuille, faits_projet, synthese_texte
 from src.controles import ALERTE, ERREUR, lancer_controles, resume_controles
 from src.export import construire_rapport
 from src.lecture import lire_analytique, lire_budget, lire_fec
@@ -73,7 +73,6 @@ with st.sidebar:
     if st.button("Lancer l'analyse", type="primary", disabled=not pret, width="stretch"):
         try:
             st.session_state["donnees"] = charger(f_fec, f_ana, f_bud)
-            st.session_state.pop("commentaires", None)
             st.session_state.pop("arrete", None)
         except Exception as erreur:   # fichier du mauvais type, colonnes absentes, encodage...
             st.session_state.pop("donnees", None)
@@ -114,7 +113,6 @@ else:
     tp = tot = tot_prec = ana_a = None
     resultats = lancer_controles(fec_a)
 nb_alertes = sum(r["Statut"] in (ALERTE, ERREUR) for r in resultats)
-commentaires = st.session_state.setdefault("commentaires", {})
 
 tab_agence, tab_portefeuille, tab_projet, tab_controles, tab_rapport = st.tabs(
     ["Marge de l'agence", "Portefeuille de projets", "Fiche projet", f"Contrôles qualité ({nb_alertes})",
@@ -295,14 +293,8 @@ with tab_projet:
                     st.caption("Montants dépensés, pas des tarifs : comparer des prix suppose des volumes et des "
                                "prestations identiques, que le FEC ne contient pas.")
 
-            cle = f"projet|{code}|{arrete:%Y-%m}"
-            if st.button("Générer l'explication du projet", key=f"btn_{cle}"):
-                with st.spinner("Rédaction en local…"):
-                    commentaires[cle] = generer_commentaire(faits_projet(ligne, t, fournisseurs))
-            if cle in commentaires:
-                texte, source_commentaire = commentaires[cle]
-                st.markdown(texte)
-                st.caption(source_commentaire)
+            st.subheader("Synthèse automatique")
+            st.markdown(synthese_texte(faits_projet(ligne, t, fournisseurs)))
 
 # ======================= Onglet 4 : contrôles qualité =======================
 with tab_controles:
@@ -323,21 +315,11 @@ with tab_rapport:
     if not avec_projets:
         st.info("Le reporting complet nécessite l'export analytique et les budgets.")
     else:
-        cle = f"portefeuille|{arrete:%Y-%m}"
-        if st.button("Générer le commentaire de gestion", key=f"btn_{cle}"):
-            with st.spinner("Rédaction en local…"):
-                commentaires[cle] = generer_commentaire(
-                    faits_portefeuille(tot, tp, resultats, libelle_mois(arrete)))
-        texte, source_commentaire = commentaires.get(cle, ("", ""))
-        if texte:
-            st.markdown(texte)
-            st.caption(source_commentaire)
-        else:
-            st.info("Générez le commentaire pour l'inclure dans le fichier Excel (facultatif).")
+        texte = synthese_texte(faits_portefeuille(tot, tp, resultats, libelle_mois(arrete)))
+        st.markdown(texte)
 
-        rapport = construire_rapport(libelle_mois(arrete), tot, synthese, tp, resultats, texte, source_commentaire)
+        rapport = construire_rapport(libelle_mois(arrete), tot, synthese, tp, resultats, texte)
         st.download_button("Télécharger le reporting (Excel)", rapport, file_name=f"reporting_marge_{arrete:%Y-%m}.xlsx",
                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", type="primary")
-        st.caption("Le classeur contient la synthèse, la marge de chaque projet, la marge mensuelle de l'agence "
-                   "et les contrôles qualité. Le commentaire est reformulé par un modèle local (Ollama) s'il est "
-                   "installé ; sinon un commentaire à base de règles est utilisé. À relire avant diffusion.")
+        st.caption("Le classeur contient la synthèse (avec le texte ci-dessus), la marge de chaque projet, "
+                   "la marge mensuelle de l'agence et les contrôles qualité.")
