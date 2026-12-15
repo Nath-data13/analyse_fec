@@ -64,18 +64,20 @@ def lire_analytique(chemin):
     verifier_colonnes(ana, ["EcritureNum", "CompteNum", "Section", "Debit", "Credit"], "Export analytique")
     ana["Debit"] = convertir_montant(ana["Debit"])
     ana["Credit"] = convertir_montant(ana["Credit"])
+    if "EcritureDate" in ana.columns:      # permet de se placer à une date d'arrêté
+        ana["EcritureDate"] = pd.to_datetime(ana["EcritureDate"], format="%Y%m%d", errors="coerce")
     return ana
 
 def lire_budget(chemin):
-    budget = pd.read_excel(chemin, dtype={"CompteNum": str})
+    budget = pd.read_excel(chemin, dtype={"CompteNum": str, "CodeProjet": str})
     verifier_colonnes(budget, ["CodeProjet", "CompteNum", "Nature", "BudgetHT"], "Budget")
     return budget
 
 # teste
 if __name__ == "__main__":
     fec = lire_fec("data/999999999FEC20261231.txt")
-    ana = lire_analytique("data/ANALYTIQUE_P26-A_2026.txt")
-    budget = lire_budget("data/BUDGET_P26-A.xlsx")
+    ana = lire_analytique("data/ANALYTIQUE_PORTEFEUILLE_2026.txt")
+    budget = lire_budget("data/BUDGET_PORTEFEUILLE_2026.xlsx")
     print("FEC        :", len(fec), "lignes")
     print("Analytique :", len(ana), "lignes, débit", f"{ana['Debit'].sum():,.2f}")
     print("Budget     :", len(budget), "lignes")

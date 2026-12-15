@@ -174,9 +174,9 @@ def vente_solde(jour, client, total, acompte_ht, ligne_acompte, compte, nom_proj
     regler(jour + timedelta(days=rng.randint(30, 55)), "411000", client, reste + tva, tiers, True)
 
 
-def repartir(total, n):
+def repartir(total, n, tirage=rng):
     """Découpe un montant (centimes) en n factures de tailles inégales, somme exacte."""
-    poids = [rng.uniform(0.6, 1.4) for _ in range(n)]
+    poids = [tirage.uniform(0.6, 1.4) for _ in range(n)]
     parts = [round(total * p / sum(poids), -2) for p in poids[:-1]]
     parts = [int(p) for p in parts]
     return parts + [total - sum(parts)]
@@ -278,6 +278,91 @@ for code, client, nom, evenement, ca, marge, compte_ca in AUTRES:
                     reports.append((evenement, code, compte, montant, nom))
                 else:
                     achat(jour, aux, compte, montant, lib, code)
+
+# ---------------------------------------------------------------------------
+# 2b. PROJETS EN COURS (événements après le 30/11/2026) : coûts engagés à date.
+#     Tirages séparés (rng2) : le reste du fichier garde exactement les mêmes montants.
+# ---------------------------------------------------------------------------
+rng2 = random.Random(4051)
+SANS_BUDGET = "P26-17"      # anomalie volontaire : projet lancé sans budget saisi
+# code, client, nom, événement, CA, marge budgétée, compte produit, avancement des coûts,
+# avancement imposé pour certains comptes (dérapages volontaires)
+EN_COURS = [
+    ("P26-11", "CMAC", "MAISON C EXPOSITION NOEL", date(2026, 12, 9), 450_000, 0.26, "706100", 0.93, {}),
+    ("P26-15", "CMAG", "MAISON G DINER GALA", date(2026, 12, 17), 280_000, 0.30, "706100", 1.06, {}),
+    ("P26-12", "CMAD", "MAISON D DEFILE CROISIERE", date(2027, 1, 12), 640_000, 0.23, "706200", 0.82, {}),
+    ("P26-13", "CMAE", "MAISON E LANCEMENT MONTRE", date(2027, 2, 24), 520_000, 0.27, "706100", 0.72,
+     {"604100": 1.12, "622600": 0.85}),
+    ("P26-14", "CMAF", "MAISON F DEFILE AH27 H", date(2027, 3, 18), 760_000, 0.24, "706200", 0.38, {}),
+    ("P26-16", "CMAI", "MAISON I EXPOSITION PARIS", date(2027, 4, 20), 400_000, 0.28, "706100", 0.15, {}),
+    (SANS_BUDGET, "CMAH", "MAISON H DEFILE CRUISE", date(2027, 5, 15), 610_000, 0.25, "706200", 0.08, {}),
+]
+BUDGET_EN_COURS = {}
+for code, client, nom, evenement, ca, marge, compte_ca, avancement, imposes in EN_COURS:
+    cout = ca * (1 - marge)
+    if code != SANS_BUDGET:
+        BUDGET_EN_COURS[code] = {c: int(round(cout * p, -3)) for c, p in PARTS.items()}
+    date_acompte = evenement - timedelta(days=75)
+    if date_acompte <= FIN:
+        vente_acompte(date_acompte, client, round(ca * 0.4) * 100, nom, code)
+    debut = max(date(2026, 2, 1), min(evenement - timedelta(days=150), FIN - timedelta(days=45)))
+    for compte, part in PARTS.items():
+        fournisseurs, texte = POSTES[compte]
+        ratio = imposes.get(compte, avancement * rng2.uniform(0.8, 1.2))
+        n = {"622600": 6, "604100": 3}.get(compte, 2)
+        for i, montant in enumerate(repartir(round(cout * part * ratio) * 100, n, rng2)):
+            jour = debut + timedelta(days=int((FIN - debut).days * (i + rng2.random() * 0.8) / n))
+            lib, aux = f"{texte} {nom}", rng2.choice(fournisseurs)
+            if compte == "622600":
+                tarif = rng2.choice([420, 460, 480, 500, 520, 550])
+                jours = max(1, round(montant / 100 / tarif))
+                montant, lib = jours * tarif * 100, f"Freelance {jours}j x {tarif} {nom}"
+            achat(jour, aux, compte, montant, lib, code, delai=30)
+
+# Anomalies volontaires : dépenses de projet saisies sans code analytique
+achat(date(2026, 10, 14), "FTRA02", "624100", 4_850_00, "Transport urgent (projet non précisé)", delai=30)
+achat(date(2026, 11, 6), "FREC01", "625700", 2_300_00, "Traiteur réunion client (sans imputation)", delai=30)
+achat(date(2026, 11, 20), "FREE08", "622600", 6 * 480 * 100, "Freelance 6j x 480 (sans imputation)", delai=30)
+
+# ---------------------------------------------------------------------------
+# 2c. CUT-OFF MENSUEL : les coûts engagés avant un événement sont mis en charges constatées d'avance
+#     (486000) à chaque fin de mois, puis repris le mois de l'événement. La marge de chaque mois est
+#     ainsi celle des événements du mois. Ces écritures ne sont PAS dans l'export analytique
+#     (le suivi budget / réel du projet se fait sur les coûts engagés, avant cut-off).
+# ---------------------------------------------------------------------------
+EVENEMENTS = {A: date(2027, 3, 9)}
+NOMS = {A: NOM_A}
+for code, client, nom, evenement, *_ in AUTRES + EN_COURS:
+    EVENEMENTS[code], NOMS[code] = evenement, nom
+
+engage = {}
+for e in ecritures:
+    if e["journal"] == "AC" and e["projet"]:
+        for l in e["lignes"]:
+            if l["compte"][0] == "6":
+                engage.setdefault(e["projet"], []).append((e["date"], l["compte"], l["debit"] - l["credit"]))
+
+stock_precedent = {}
+for mois in range(1, 12):
+    fin_mois = date(2026, mois, calendar.monthrange(2026, mois)[1])
+    for code, couts in sorted(engage.items()):
+        stock = {}
+        if EVENEMENTS[code] > fin_mois:
+            for jour, compte, montant in couts:
+                if jour <= fin_mois:
+                    stock[compte] = stock.get(compte, 0) + montant
+        ancien = stock_precedent.get(code, {})
+        deltas = {c: stock.get(c, 0) - ancien.get(c, 0) for c in set(stock) | set(ancien)}
+        deltas = {c: v for c, v in sorted(deltas.items()) if v}
+        stock_precedent[code] = stock
+        if not deltas:
+            continue
+        lignes = [ligne(c, credit=v, lib=f"Cut-off CCA {NOMS[code]}") if v > 0
+                  else ligne(c, debit=-v, lib=f"Reprise CCA {NOMS[code]}") for c, v in deltas.items()]
+        net = sum(deltas.values())
+        lignes.append(ligne("486000", debit=net, lib=f"Cut-off CCA {NOMS[code]}") if net > 0
+                      else ligne("486000", credit=-net, lib=f"Reprise CCA {NOMS[code]}"))
+        ecrire("OD", fin_mois, f"CCM{mois:02d}-{code}", lignes, code)
 
 # ---------------------------------------------------------------------------
 # 3. FRAIS DE STRUCTURE, PAIE, AMORTISSEMENTS
@@ -402,30 +487,33 @@ SORTIE.write_bytes(("\r\n".join(rows) + "\r\n").encode("cp1252"))
 print(f"{SORTIE.name} : {len(rows) - 1} lignes, {len(ecritures)} écritures")
 
 # ---------------------------------------------------------------------------
-# 7. EXPORT ANALYTIQUE DU PROJET A (modèle « format paramétrable » supposé,
-#    à valider sur le Sage 100 du client)
+# 7. EXPORTS ANALYTIQUES (modèle « format paramétrable » supposé,
+#    à valider sur le Sage 100 du client) : projet A seul, puis portefeuille
 # ---------------------------------------------------------------------------
-ANALYTIQUE = Path(__file__).with_name("ANALYTIQUE_P26-A_2026.txt")
-ana = ["\t".join("JournalCode EcritureDate EcritureNum CompteNum CompteLib PieceRef EcritureLib "
-                 "TypeEcriture PlanAnalytique Section Debit Credit".split())]
-for numero, e in enumerate(ecritures, 1):
-    if e["projet"] != A:
-        continue
-    for l in e["lignes"]:
-        if l["compte"][0] in "67":
-            ana.append("\t".join([
-                e["journal"], f"{e['date']:%Y%m%d}", f"EC26{numero:06d}", l["compte"], COMPTES[l["compte"]],
-                e["piece"], l["lib"], "A", "PROJET", A, euros(l["debit"]), euros(l["credit"])]))
-ANALYTIQUE.write_bytes(("\r\n".join(ana) + "\r\n").encode("cp1252"))
-print(f"{ANALYTIQUE.name} : {len(ana) - 1} lignes")
+def ecrire_analytique(chemin, projets):
+    ana = ["\t".join("JournalCode EcritureDate EcritureNum CompteNum CompteLib PieceRef EcritureLib "
+                     "TypeEcriture PlanAnalytique Section Debit Credit".split())]
+    for numero, e in enumerate(ecritures, 1):
+        if e["projet"] not in projets or e["piece"].startswith("CCM"):
+            continue
+        for l in e["lignes"]:
+            if l["compte"][0] in "67":
+                ana.append("\t".join([
+                    e["journal"], f"{e['date']:%Y%m%d}", f"EC26{numero:06d}", l["compte"], COMPTES[l["compte"]],
+                    e["piece"], l["lib"], "A", "PROJET", e["projet"], euros(l["debit"]), euros(l["credit"])]))
+    chemin.write_bytes(("\r\n".join(ana) + "\r\n").encode("cp1252"))
+    print(f"{chemin.name} : {len(ana) - 1} lignes")
+
+
+CODES = [A] + [p[0] for p in AUTRES] + [p[0] for p in EN_COURS]
+ecrire_analytique(Path(__file__).with_name("ANALYTIQUE_PORTEFEUILLE_2026.txt"), set(CODES))
 
 # ---------------------------------------------------------------------------
-# 8. BUDGET DU PROJET A (classeur Excel écrit sans bibliothèque externe)
+# 8. BUDGET DU PROJET A + écriture des classeurs Excel (sans bibliothèque externe)
 # ---------------------------------------------------------------------------
 BUDGET_A = [("706200", "Produit", 850_000), ("604100", "Charge", 215_000), ("622600", "Charge", 150_000),
             ("613500", "Charge", 105_000), ("611000", "Charge", 90_000), ("624100", "Charge", 45_000),
             ("625100", "Charge", 20_000), ("625700", "Charge", 15_000)]
-BUDGET = Path(__file__).with_name("BUDGET_P26-A.xlsx")
 
 
 def ecrire_xlsx(chemin, feuille, lignes, largeurs):
@@ -459,7 +547,45 @@ def ecrire_xlsx(chemin, feuille, lignes, largeurs):
             z.writestr(nom, entete + contenu)
 
 
-ecrire_xlsx(BUDGET, "Budget", [["CodeProjet", "Projet", "CompteNum", "Poste", "Nature", "BudgetHT"]]
-            + [[A, NOM_A, c, COMPTES[c], nature, montant] for c, nature, montant in BUDGET_A],
-            [12, 26, 12, 36, 10, 12])
-print(f"{BUDGET.name} : {len(BUDGET_A)} lignes")
+# ---------------------------------------------------------------------------
+# 9. BUDGET DE TOUS LES PROJETS (un seul classeur, avec client, métier et date d'événement)
+#    Projets terminés : budget reconstitué à partir du réel et d'un écart final propre à chaque projet.
+#    Projets en cours : budget = plan initial. Projet P26-17 : volontairement sans budget.
+# ---------------------------------------------------------------------------
+reel = {}
+for e in ecritures:
+    if e["projet"] and not e["piece"].startswith("CCM"):
+        for l in e["lignes"]:
+            if l["compte"][0] == "6":
+                reel[(e["projet"], l["compte"])] = reel.get((e["projet"], l["compte"]), 0) + l["debit"] - l["credit"]
+
+# écart final réel / budget (positif = dépassement)
+ECART_FINAL = {"P26-01": -0.02, "P26-10": 0.04, "P26-02": 0.11, "P26-03": -0.02, "P26-04": 0.01,
+               "P26-05": 0.06, "P26-06": 0.15, "P26-07": 0.03, "P26-08": -0.03, "P26-09": 0.0}
+budget_lignes = [[A, NOM_A, c, COMPTES[c], nature, montant] for c, nature, montant in BUDGET_A]
+for code, client, nom, evenement, ca, marge, compte_ca in AUTRES:
+    budget_lignes.append([code, nom, compte_ca, COMPTES[compte_ca], "Produit", ca])
+    for compte in PARTS:
+        brut = reel.get((code, compte), 0) / 100 / (1 + ECART_FINAL[code]) * rng2.uniform(0.96, 1.04)
+        if round(brut, -3) >= 1000:
+            budget_lignes.append([code, nom, compte, COMPTES[compte], "Charge", int(round(brut, -3))])
+for code, client, nom, evenement, ca, marge, compte_ca, avancement, imposes in EN_COURS:
+    if code == SANS_BUDGET:
+        continue
+    budget_lignes.append([code, nom, compte_ca, COMPTES[compte_ca], "Produit", ca])
+    for compte, montant in BUDGET_EN_COURS[code].items():
+        budget_lignes.append([code, nom, compte, COMPTES[compte], "Charge", montant])
+METIERS = {A: "Défilés", "P26-01": "Défilés", "P26-10": "Défilés", "P26-02": "Défilés", "P26-03": "Lancements",
+           "P26-04": "Dîners", "P26-05": "Défilés", "P26-06": "Expositions", "P26-07": "Défilés",
+           "P26-08": "Dîners", "P26-09": "Expositions", "P26-11": "Expositions", "P26-12": "Défilés",
+           "P26-13": "Lancements", "P26-14": "Défilés", "P26-15": "Dîners", "P26-16": "Expositions",
+           "P26-17": "Défilés"}
+CLIENT_DE = {A: "CMAB", **{c: cl for c, cl, *_ in AUTRES}, **{c: cl for c, cl, *_ in EN_COURS}}
+
+ENTETE_BUDGET = ["CodeProjet", "Projet", "Client", "Metier", "DateEvenement", "CompteNum", "Poste", "Nature", "BudgetHT"]
+LARGEURS_BUDGET = [12, 30, 12, 14, 14, 12, 36, 10, 12]
+lignes_xlsx = [[code, nom, CLIENTS[CLIENT_DE[code]], METIERS[code], f"{EVENEMENTS[code]:%Y-%m-%d}", compte, poste, nature, montant]
+               for code, nom, compte, poste, nature, montant in budget_lignes]
+BUDGET_PF = Path(__file__).with_name("BUDGET_PORTEFEUILLE_2026.xlsx")
+ecrire_xlsx(BUDGET_PF, "Budget", [ENTETE_BUDGET] + lignes_xlsx, LARGEURS_BUDGET)
+print(f"{BUDGET_PF.name} : {len(lignes_xlsx)} lignes, {len({l[0] for l in lignes_xlsx})} projets budgétés")
