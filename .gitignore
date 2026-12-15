@@ -9,3 +9,5 @@ data/*
 !data/ANALYTIQUE_PORTEFEUILLE_2026.txt
 !data/BUDGET_PORTEFEUILLE_2026.xlsx
 !data/generer_fec_fictif.py
+# Notes personnelles, jamais sur GitHub
+docs/
