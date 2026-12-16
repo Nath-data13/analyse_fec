@@ -57,10 +57,11 @@ def marges_par_projet(tp):
     fig.add_bar(y=d["CodeProjet"], x=d["Taux_marge_budget"], orientation="h", name="Marge budgétée", marker_color=BLEU_CLAIR)
     fig.add_bar(y=d["CodeProjet"], x=d["Taux_marge_projetee"], orientation="h", name="Marge projetée", width=0.4,
                 marker_color=[COULEURS_STATUT[s] for s in d["StatutTexte"]],
-                text=[f"{v:.1f} %" for v in d["Taux_marge_projetee"]], textposition="outside", cliponaxis=False)
+                text=[f"{v:.1f} %".replace(".", ",") for v in d["Taux_marge_projetee"]], textposition="outside",
+                textfont=dict(size=15), cliponaxis=False)
     fig.update_xaxes(ticksuffix=" %", range=[0, max(d["Taux_marge_budget"].max(), d["Taux_marge_projetee"].max()) * 1.2])
-    return _style(fig, barmode="overlay", yaxis_title="", xaxis_title="", legend_orientation="h", legend_y=1.08,
-                  height=max(360, 28 * len(d)))
+    return _style(fig, barmode="overlay", yaxis_title="", xaxis_title="", showlegend=False,
+                  font=dict(size=14), height=max(380, 36 * len(d)))
 
 
 def marge_par_groupe(groupe, colonne):

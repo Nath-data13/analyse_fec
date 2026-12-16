@@ -1,3 +1,0 @@
-# Pour travailler sur le projet : l'application, plus le notebook (VS Code / Jupyter)
--r requirements.txt
-ipykernel==7.4.0

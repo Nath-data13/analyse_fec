@@ -46,6 +46,5 @@ le texte est reproductible et chaque chiffre est traçable.
 
 ## Dépendances
 
-- `requirements.txt` : les 4 bibliothèques de l'application (streamlit, pandas, plotly, openpyxl). `lancer.command` s'en sert.
-- `requirements-lock.txt` : les 36 paquets exacts qui en découlent, pour une installation reproductible ou hors ligne.
-- `requirements-dev.txt` : l'application plus `ipykernel`, pour le notebook de travail.
+`requirements.txt` : les 4 bibliothèques de l'application (streamlit, pandas, plotly, openpyxl). pip installe seul le reste.
+Pour le notebook de travail : `pip install ipykernel`.

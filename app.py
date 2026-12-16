@@ -23,7 +23,15 @@ def euros(valeur):
 
 
 def pct(valeur):
-    return "—" if pd.isna(valeur) else f"{valeur:.1f} %"
+    return "—" if pd.isna(valeur) else f"{valeur:.1f}".replace(".", ",") + " %"
+
+
+def pluriel_projets(n):
+    return f"{n} projet" + ("s" if n > 1 else "")
+
+
+def points(valeur):
+    return f"{valeur:+.1f}".replace(".", ",") + " pt"
 
 
 def libelle_mois(date):
@@ -158,21 +166,19 @@ with tab_portefeuille:
         k1.metric("CA budgété", euros(tot["ca_budget"]), border=True)
         k2.metric("Marge budgétée", pct(tot["taux_marge_budget"]), border=True)
         k3.metric("Marge projetée", pct(tot["taux_marge_projetee"]), border=True,
-                  delta=None if d_marge is None else f"{d_marge:+.1f} pt vs mois précédent")
-        k4.metric("Coûts réels / reste dû", f"{euros(tot['cout_reel'])}", border=True,
-                  delta=f"reste dû {euros(tot['reste_du'])}", delta_color="off")
-        k5.metric("Projets à risque", f"{tot['nb_rouge']} 🔴  {tot['nb_orange']} 🟠", border=True,
-                  delta=f"{tot['nb_sans_budget']} sans budget" if tot["nb_sans_budget"] else None,
-                  delta_color="off")
-        st.caption("Marge projetée = chiffre d'affaires budgété moins (coûts réels + reste dû sur chaque poste). "
-                   "Un poste en dépassement n'est jamais compensé par l'économie d'un autre. "
-                   "Les projets sans budget sont comptés à part.")
+                  delta=None if d_marge is None else f"{points(d_marge)} vs mois précédent")
+        k4.metric("Coûts réels à date", euros(tot["cout_reel"]), border=True)
+        k5.metric("Projets à risque", f"{tot['nb_rouge']} 🔴  {tot['nb_orange']} 🟠", border=True)
+        sans_budget = f" {pluriel_projets(tot['nb_sans_budget'])} sans budget, compté(s) à part." if tot["nb_sans_budget"] else ""
+        st.caption(f"Marge projetée = chiffre d'affaires budgété moins (coûts réels + reste dû sur chaque poste). "
+                   f"Reste dû sur les budgets : {euros(tot['reste_du'])}. "
+                   f"Un poste en dépassement n'est jamais compensé par l'économie d'un autre.{sans_budget}")
 
         f1, f2, f3, f4 = st.columns(4)
-        sel_client = f1.multiselect("Client", sorted(tp["Client"].unique()))
-        sel_metier = f2.multiselect("Métier", sorted(tp["Metier"].unique()))
-        sel_etat = f3.multiselect("État", sorted(tp["Etat"].unique()))
-        sel_statut = f4.multiselect("Statut", list(STATUTS.values()))
+        sel_client = f1.multiselect("Client", sorted(tp["Client"].unique()), placeholder="Tous")
+        sel_metier = f2.multiselect("Métier", sorted(tp["Metier"].unique()), placeholder="Tous")
+        sel_etat = f3.multiselect("État", sorted(tp["Etat"].unique()), placeholder="Tous")
+        sel_statut = f4.multiselect("Statut", list(STATUTS.values()), placeholder="Tous")
         tp_f = tp
         for colonne, choix in (("Client", sel_client), ("Metier", sel_metier), ("Etat", sel_etat), ("Statut", sel_statut)):
             if choix:
@@ -193,7 +199,8 @@ with tab_portefeuille:
                     st.plotly_chart(g.marge_par_groupe(groupe, colonne))
                     st.dataframe(groupe[[colonne, "Projets", "CA_budget", "Taux_marge_budget", "Taux_marge_projetee"]],
                                  hide_index=True, column_config={
-                        "CA_budget": st.column_config.NumberColumn("CA budgété", format="%.0f €"),
+                        "Metier": "Métier",
+                        "CA_budget": st.column_config.NumberColumn("CA budgété (€)", format="localized"),
                         "Taux_marge_budget": st.column_config.NumberColumn("Marge budgétée", format="%.1f %%"),
                         "Taux_marge_projetee": st.column_config.NumberColumn("Marge projetée", format="%.1f %%")})
 
@@ -206,9 +213,9 @@ with tab_portefeuille:
                 hide_index=True, column_config={
                     "CodeProjet": "Code", "Metier": "Métier", "Etat": "État",
                     "DateEvenement": st.column_config.DateColumn("Événement", format="DD/MM/YYYY"),
-                    "CA_budget": st.column_config.NumberColumn("CA budgété", format="%.0f €"),
-                    "Cout_budget": st.column_config.NumberColumn("Coûts budgétés", format="%.0f €"),
-                    "Cout_reel": st.column_config.NumberColumn("Coûts réels", format="%.0f €"),
+                    "CA_budget": st.column_config.NumberColumn("CA budgété (€)", format="localized"),
+                    "Cout_budget": st.column_config.NumberColumn("Coûts budgétés (€)", format="localized"),
+                    "Cout_reel": st.column_config.NumberColumn("Coûts réels (€)", format="localized"),
                     "Conso_pct": st.column_config.ProgressColumn("Budget consommé", format="%.0f %%",
                                                                  min_value=0, max_value=120),
                     "Taux_marge_budget": st.column_config.NumberColumn("Marge budgétée", format="%.1f %%"),
@@ -234,7 +241,7 @@ with tab_portefeuille:
                 st.dataframe(tp[tp["CodeProjet"].isin(choisis)].set_index("CodeProjet")[
                     ["Projet", "Metier", "CA_budget", "Taux_marge_budget", "Taux_marge_projetee", "Ecart_marge_pt"]],
                     column_config={"Metier": "Métier",
-                                   "CA_budget": st.column_config.NumberColumn("CA budgété", format="%.0f €"),
+                                   "CA_budget": st.column_config.NumberColumn("CA budgété (€)", format="localized"),
                                    "Taux_marge_budget": st.column_config.NumberColumn("Marge budgétée", format="%.1f %%"),
                                    "Taux_marge_projetee": st.column_config.NumberColumn("Marge projetée", format="%.1f %%"),
                                    "Ecart_marge_pt": st.column_config.NumberColumn("Écart (pt)", format="%+.1f")})
@@ -266,7 +273,7 @@ with tab_projet:
             c2.metric("Coûts réels à date", euros(ligne["Cout_reel"]), border=True)
             c3.metric("Reste dû", euros(ligne["Reste_du"]), border=True)
             c4.metric("Marge projetée", pct(ligne["Taux_marge_projetee"]), border=True,
-                      delta=f"{ligne['Ecart_marge_pt']:+.1f} pt vs budget")
+                      delta=f"{points(ligne['Ecart_marge_pt'])} vs budget")
             st.progress(min(ligne["Cout_reel"] / ligne["Cout_budget"], 1.0),
                         text=f"Budget de coûts consommé : {ligne['Conso_pct']:.0f} %")
             if ligne["CA_realise"] > 0:
@@ -279,9 +286,9 @@ with tab_projet:
             affichage["Statut"] = affichage.apply(statut_poste, axis=1)
             st.dataframe(affichage[["Poste", "Budget", "Reel", "ResteDu", "ResteDu_pct_budget", "Statut"]],
                          column_config={
-                             "Reel": st.column_config.NumberColumn("Réel", format="%.0f €"),
-                             "Budget": st.column_config.NumberColumn("Budget", format="%.0f €"),
-                             "ResteDu": st.column_config.NumberColumn("Reste dû", format="%.0f €"),
+                             "Reel": st.column_config.NumberColumn("Réel (€)", format="localized"),
+                             "Budget": st.column_config.NumberColumn("Budget (€)", format="localized"),
+                             "ResteDu": st.column_config.NumberColumn("Reste dû (€)", format="localized"),
                              "ResteDu_pct_budget": st.column_config.NumberColumn("Reste dû / budget", format="%.0f %%")})
 
             fournisseurs = depenses_fournisseurs(fec_a, ana_a, code)
