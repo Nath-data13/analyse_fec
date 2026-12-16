@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 
 import pandas as pd
@@ -63,12 +62,9 @@ def charger(f_fec, f_ana, f_bud):
 
 st.set_page_config(page_title="Analyse de marge", page_icon="📊", layout="wide")
 st.title("Analyse de marge")
-# Sur un serveur (démonstration en ligne), définir la variable d'environnement APP_EN_LIGNE=1
-if os.environ.get("APP_EN_LIGNE") == "1":
-    st.warning("Version de démonstration en ligne : déposez uniquement les données fictives du pack de test, "
-               "jamais de vraies données comptables.")
-else:
-    st.caption("Vos fichiers restent sur cet ordinateur : aucune donnée n'est envoyée sur internet.")
+# Démonstration en ligne : on ne promet pas la confidentialité locale
+st.warning("Version de démonstration : déposez uniquement les données fictives du pack de test, "
+           "jamais de vraies données comptables.")
 
 # ======================= Barre latérale : les données =======================
 with st.sidebar:
